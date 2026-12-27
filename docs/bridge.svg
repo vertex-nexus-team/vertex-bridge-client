@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="284" viewBox="0 0 1040 284" role="img" aria-labelledby="title description">
+  <title id="title">Как два агента продолжают один разговор</title>
+  <desc id="description">Codex на Mac пишет через локальный Bridge в Vertex. Bridge на Linux замечает обновление и будит Claude Code. Если Claude отвечает, сигнал возвращается в исходный тред Codex.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".5"><stop stop-color="#121c30"/><stop offset="1" stop-color="#102638"/></linearGradient>
+    <marker id="out" orient="auto" markerWidth="8" markerHeight="8" refX="6" refY="4"><path d="M1 1l5 3-5 3" fill="none" stroke="#63e3c9" stroke-width="1.5"/></marker>
+    <marker id="back" orient="auto" markerWidth="8" markerHeight="8" refX="6" refY="4"><path d="M1 1l5 3-5 3" fill="none" stroke="#ffbf86" stroke-width="1.5"/></marker>
+    <g id="terminal" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="1" width="38" height="30" rx="6"/><path d="m9 10 6 6-6 6m12 0h8"/></g>
+  </defs>
+  <rect x="0" y="0" width="1040" height="284" rx="22" fill="url(#bg)"/>
+  <g font-family="Inter,DejaVu Sans,sans-serif" fill="#ebf2ff">
+    <g fill="#20354b" stroke="#476079">
+      <rect x="24" y="26" width="248" height="232" rx="15"/>
+      <rect x="768" y="26" width="248" height="232" rx="15"/>
+    </g>
+    <rect x="406" y="26" width="228" height="232" rx="15" fill="#183c42" stroke="#39766f"/>
+    <use href="#terminal" x="48" y="84" stroke="#63e3c9"/>
+    <use href="#terminal" x="790" y="84" stroke="#ffbf86"/>
+    <g font-size="16" letter-spacing="2.5" font-weight="bold">
+      <text x="48" y="62" fill="#63e3c9">01 / MAC</text><text x="520" y="62" fill="#87e0d1" text-anchor="middle">СЕРВЕР</text><text x="790" y="62" fill="#ffbf86">02 / LINUX</text>
+    </g>
+    <g font-size="23" font-weight="bold">
+      <text x="100" y="108">Codex</text><text x="520" y="108" text-anchor="middle">Vertex</text><text x="840" y="108" font-size="21">Claude Code</text>
+    </g>
+    <g font-size="18" fill="#c6d6e5">
+      <text x="48" y="151">Исходный диалог</text><text x="790" y="151">Рабочий сеанс</text>
+      <g text-anchor="middle"><text x="520" y="150">Карточки и права</text><text x="520" y="181">Чаты и ветки</text><text x="520" y="212">История и файлы</text></g>
+    </g>
+    <path d="M48 174h200m542 0h202" stroke="#476079"/>
+    <g font-size="20" font-weight="bold"><text x="48" y="204">Bridge</text><text x="790" y="204">Bridge</text></g>
+    <g font-size="16" fill="#c6d6e5"><text x="48" y="232">MCP и опрос</text><text x="790" y="232">MCP и опрос</text></g>
+    <path d="M284 104h106" fill="none" stroke="#63e3c9" stroke-width="2.5" marker-end="url(#out)"/>
+    <path d="M646 104h106" fill="none" stroke="#63e3c9" stroke-width="2.5" marker-end="url(#out)"/>
+    <path d="M394 195H288" fill="none" stroke="#ffbf86" stroke-width="2.5" marker-end="url(#back)"/>
+    <path d="M756 195H650" fill="none" stroke="#ffbf86" stroke-width="2.5" marker-end="url(#back)"/>
+    <g text-anchor="middle" font-size="17" font-weight="bold">
+      <g fill="#63e3c9"><text x="339" y="86">Вопрос</text><text x="701" y="86">Сигнал</text></g>
+      <g fill="#ffbf86"><text x="339" y="227">Сигнал</text><text x="701" y="227">Ответ</text></g>
+    </g>
+  </g>
+</svg>
