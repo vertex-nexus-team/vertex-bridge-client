@@ -47,9 +47,8 @@ else
   echo 'Сохраняю подключение владельца из существующего профиля Bridge.'
 fi
 
-"$bridge" install "${args[@]}"
-if ! "$bridge" install --autostart; then
-  echo "Автозапуск не подтверждён. Проверь службу перед ручным запуском $bridge serve." >&2
+if ! "$bridge" install "${args[@]}" --autostart; then
+  echo 'Подключение не завершено. Проверь настройки выбранной среды и автозапуск Bridge.' >&2
   exit 1
 fi
 echo 'Открой новый диалог или возобнови рабочий. Попроси агента вызвать register через vertex-bridge.'

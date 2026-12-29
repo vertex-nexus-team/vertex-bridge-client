@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { config, home } from './config.js';
@@ -97,8 +97,43 @@ function installPi() {
   );
 }
 
-function autostart() {
-  config();
+const unit = (s) => JSON.stringify(s.replaceAll('%', '%%'));
+const codexService = 'vertex-bridge-codex.service';
+
+function installCodexService(dir) {
+  // Keep the CLI symlink stable across Codex updates. systemd has its own PATH.
+  const bin = run('/bin/sh', ['-c', 'command -v codex']).trimEnd();
+  if (!isAbsolute(bin)) throw new Error('Для автозапуска нужен абсолютный путь к codex в PATH.');
+  const local = bin === join(homedir(), '.local/bin/codex');
+  const path = local ? '%h/.local/bin' : dirname(bin).replaceAll('%', '%%');
+  const root = process.env.CODEX_HOME;
+  if (root && !isAbsolute(root)) throw new Error('Для автозапуска укажи абсолютный CODEX_HOME.');
+  const socket = 'app-server-control/app-server-control.sock';
+  const lines = [
+    '[Unit]',
+    'Description=Start the local Codex daemon for Vertex Bridge',
+    'Before=vertex-bridge.service',
+    '',
+    '[Service]',
+    'Type=oneshot',
+    'RemainAfterExit=yes',
+    'Environment=' + JSON.stringify('PATH=' + path + ':/usr/local/bin:/usr/bin'),
+    ...(root ? ['Environment=' + unit('CODEX_HOME=' + root)] : []),
+    'ExecStart=' + (local ? '%h/.local/bin/codex' : ':' + unit(bin)) + ' app-server daemon start',
+    'ExecStartPost=/usr/bin/test -S ' + (root ? unit(join(root, socket)) : '%h/.codex/' + socket),
+    'Restart=on-failure',
+    'RestartSec=20s',
+    'TimeoutStartSec=90s',
+    '',
+    '[Install]',
+    'WantedBy=vertex-bridge.service',
+    '',
+  ];
+  write(join(dir, codexService), lines.join('\n'));
+}
+
+async function autostart(opts) {
+  const cfg = config();
   const envs = ['VERTEX_BRIDGE_HOME=' + home];
   if (process.env.CODEX_HOME) envs.push('CODEX_HOME=' + process.env.CODEX_HOME);
   const argv = [node, cli, 'serve'];
@@ -107,7 +142,7 @@ function autostart() {
       process.env.XDG_CONFIG_HOME || join(homedir(), '.config'),
       'systemd/user/vertex-bridge.service',
     );
-    const unit = (s) => JSON.stringify(s.replaceAll('%', '%%'));
+    const manageCodex = opts.codex && !cfg.socket;
     const lines = [
       '[Unit]',
       'Description=Vertex Bridge',
@@ -122,7 +157,17 @@ function autostart() {
       '',
     ];
     write(path, lines.join('\n'));
+    if (manageCodex) installCodexService(dirname(path));
     run('systemctl', ['--user', 'daemon-reload']);
+    if (manageCodex) {
+      try {
+        run('systemctl', ['--user', 'enable', '--now', codexService]);
+        const { withCodex } = await import('./codex.js');
+        await withCodex(undefined, async () => {});
+      } catch {
+        throw new Error('Нет связи с Codex. Проверь journalctl --user -u ' + codexService + ' и CODEX_HOME.');
+      }
+    }
     run('systemctl', ['--user', 'enable', '--now', name + '.service']);
   } else if (process.platform === 'darwin') {
     const label = 'ru.vertex-nexus.bridge';
@@ -150,12 +195,12 @@ function autostart() {
   } else throw new Error('Автозапуск доступен на Linux и macOS.');
 }
 
-export function install(opts) {
+export async function install(opts) {
   if (!Object.keys(opts).length) throw new Error('Выберите --codex, --claude, --pi или --autostart.');
   for (const provider of ['codex', 'claude', 'pi', 'autostart']) {
     if (!opts[provider]) continue;
     if (provider === 'pi') installPi();
-    else if (provider === 'autostart') autostart();
+    else if (provider === 'autostart') await autostart(opts);
     else addServer(provider);
     console.log('Подключено — ' + provider);
   }
