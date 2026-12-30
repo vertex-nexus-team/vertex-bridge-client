@@ -8,7 +8,12 @@ import { NOTICE, sessionWake } from './session.js';
 
 const sequence = z.number().int().nonnegative();
 const cursor = z.record(id, sequence);
-const state = z.strictObject({ positions: cursor, uncertain: cursor.optional() });
+const pendingWake = z.strictObject({ channel: id, seq: sequence, message: id, attempt: sequence });
+const state = z.strictObject({
+  positions: cursor,
+  uncertain: cursor.optional(),
+  pending: pendingWake.optional(),
+});
 const changes = z.object({
   more: z.boolean().optional(),
   items: z.array(
@@ -23,6 +28,10 @@ const changes = z.object({
   ),
 });
 const file = (t) => 'position.' + t.subscription + '.json';
+function wasRead(target, channel, seq) {
+  return (readJson('read.' + target.subscription + '.json', {})[channel] ?? 0) >= seq;
+}
+
 function current(t) {
   return state.parse(readJson(file(t), { positions: {} }));
 }
@@ -57,13 +66,32 @@ function batches(targets) {
 
 async function deliver(cfg, target, items, signal) {
   const fresh = items.filter((item) => item.actor_id === target.targetId).sort((a, b) => a.seq - b.seq);
+  const snapshot = current(target);
+  const { pending } = snapshot;
+  if (pending) {
+    // Reconcile the original event before allowing a newer one to replace it.
+    const index = fresh.findIndex((i) =>
+      i.channel_id === pending.channel && i.seq === pending.seq && i.message_id === pending.message,
+    );
+    if (index < 0) {
+      // The server may have removed membership. Do not retry an invisible event.
+      const next = { ...snapshot.positions, [pending.channel]: pending.seq };
+      if (wasRead(target, pending.channel, pending.seq)) saveJson(file(target), { positions: next });
+      else {
+        if (!snapshot.uncertain) saveJson(file(target), { ...snapshot, uncertain: next });
+        return { subscription: target.subscription, status: 'uncertain' };
+      }
+    } else if (index > 0) fresh.unshift(...fresh.splice(index, 1));
+  }
   let result;
   for (const item of fresh) {
     const previous = current(target);
     if (item.seq <= (previous.positions[item.channel_id] ?? 0)) continue;
-    if (previous.uncertain) return { subscription: target.subscription, status: 'uncertain' };
+    if (previous.uncertain && !previous.pending) return { subscription: target.subscription, status: 'uncertain' };
     result = await deliverOne(cfg, target, item, previous, signal);
-    if (result.status !== 'queued' && result.status !== 'written') break;
+    if (target.provider === 'codex') {
+      if (result.status !== 'delivered') break;
+    } else if (!['queued', 'written'].includes(result.status)) break;
   }
   return result;
 }
@@ -71,6 +99,9 @@ async function deliver(cfg, target, items, signal) {
 async function deliverOne(cfg, target, item, previous, signal) {
   const { provider, threadId, subscription } = target;
   const next = { ...previous.positions, [item.channel_id]: item.seq };
+  let pending = previous.pending;
+  const isRead = () => wasRead(target, item.channel_id, item.seq);
+  const wake = (attempt) => ({ channel: item.channel_id, seq: item.seq, message: item.message_id, attempt });
   let started = false;
   function verify() {
     signal?.throwIfAborted();
@@ -82,19 +113,29 @@ async function deliverOne(cfg, target, item, previous, signal) {
     )
       throw new Error('Привязка или позиция доставки изменилась.');
   }
-  function beforeSend() {
+  function beforeSend(attempt) {
     verify();
-    saveJson(file(target), { ...previous, uncertain: next });
+    if (provider === 'codex') pending = wake(attempt);
+    saveJson(file(target), { ...previous, pending, uncertain: next });
     started = true;
   }
   try {
     const key = 'vertex-' + subscription + '-' + item.message_id;
-    const status =
-      provider === 'codex'
-        ? await codexWake(cfg.socket, threadId, NOTICE, key, beforeSend)
-        : provider === 'claude'
-          ? await claudeWake(threadId, NOTICE, beforeSend)
-          : await sessionWake(provider, threadId, beforeSend);
+    if (provider === 'codex') {
+      const status = pending && isRead()
+        ? 'delivered'
+        : await codexWake(cfg.socket, threadId, NOTICE, key, { pending, beforeSend, isRead });
+      if (!started) verify();
+      if (status === 'delivered') saveJson(file(target), { positions: next });
+      else if (status === 'queued') {
+        if (started || !previous.pending || previous.uncertain)
+          saveJson(file(target), { positions: previous.positions, pending: pending ?? wake(0) });
+      } else if (status === 'uncertain' && !previous.uncertain) saveJson(file(target), { ...previous, uncertain: next });
+      return { subscription, status };
+    }
+    const status = provider === 'claude'
+      ? await claudeWake(threadId, NOTICE, beforeSend)
+      : await sessionWake(provider, threadId, beforeSend);
     if (status === 'queued' || status === 'written') saveJson(file(target), { positions: next });
     else if (started) saveJson(file(target), previous);
     return { subscription, status };

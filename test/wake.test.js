@@ -82,6 +82,7 @@ test('A signal only wakes the local binding, delivers each message and survives 
     local.close();
   });
   const sent = [];
+  const turns = [];
   let otherWriter = true;
   let pending = [];
   let resumeError = false;
@@ -94,9 +95,11 @@ test('A signal only wakes the local binding, delivers each message and survives 
       if (method !== 'initialize') assert.equal(params.threadId, codex.threadId);
       let result = {};
       if (method === 'thread/queue/list') result = { data: pending, nextCursor: null };
+      if (method === 'thread/turns/list') result = { data: turns };
       if (method === 'thread/read') result = { thread: { id: params.threadId, status: { type: state } } };
       if (method === 'thread/resume') {
         assert.equal(params.excludeTurns, true);
+        assert.deepEqual(params.config, { thread_unload_delay_secs: 2 });
         assert.equal(sent.at(-1)?.threadId, codex.threadId);
         if (resumeError)
           return client.send(JSON.stringify({ id, error: { code: -32603, message: 'resume failed' } }));
@@ -112,6 +115,7 @@ test('A signal only wakes the local binding, delivers each message and survives 
       if (method === 'thread/queue/add') {
         sent.push(params);
         if (lose) return client.terminate();
+        turns.unshift({ status: 'completed', items: [{ type: 'userMessage', clientId: params.clientUserMessageId }] });
         result = { queuedSubmission: { clientUserMessageId: params.clientUserMessageId } };
       }
       client.send(JSON.stringify({ id, result }));
@@ -192,6 +196,10 @@ test('A signal only wakes the local binding, delivers each message and survives 
     (await poll()).map((t) => t.status),
     ['queued', 'busy', 'busy'],
   );
+  assert.equal(sent.length, 1);
+  assert.equal((await poll())[0].status, 'queued');
+  assert.equal((await poll())[0].status, 'queued');
+  assert.equal((await poll())[0].status, 'delivered');
   assert.deepEqual(
     sent,
     [1, 2, 4].map((seq) => ({
@@ -237,6 +245,7 @@ test('A signal only wakes the local binding, delivers each message and survives 
   assert.equal((await poll())[0].status, 'queued');
   assert.equal(sent.at(-1).clientUserMessageId, sent.at(-2).clientUserMessageId);
   assert.equal(sent.length, 6);
+  assert.equal((await poll())[0].status, 'delivered');
 
   state = 'notLoaded';
   resumeError = true;
@@ -244,12 +253,12 @@ test('A signal only wakes the local binding, delivers each message and survives 
   assert.equal((await poll())[0].status, 'uncertain');
   assert.equal(sent.length, 7);
   pending = [sent.at(-1)];
-  resolveDelivery(codex, 'retry');
   resumeError = false;
   assert.equal((await poll())[0].status, 'queued');
   assert.equal(state, 'idle');
   assert.equal(sent.length, 7);
   pending = [];
+  assert.equal((await poll())[0].status, 'delivered');
 
   const generic = [];
   const end = await openSession(custom.provider, custom.threadId, {
